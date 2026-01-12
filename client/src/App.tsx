@@ -22,6 +22,7 @@ function ChatApp() {
     enabled: !!currentConversationId,
     queryFn: async () => {
       const res = await fetch(buildUrl(api.conversations.get.path, { id: currentConversationId! }));
+      if (!res.ok) throw new Error("Failed to fetch messages");
       return res.json();
     }
   });
@@ -33,6 +34,7 @@ function ChatApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ title: "New Chat" }),
       });
+      if (!res.ok) throw new Error("Failed to create conversation");
       return res.json();
     },
     onSuccess: (data) => {
@@ -54,6 +56,7 @@ function ChatApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content }),
       });
+      if (!res.ok) throw new Error("Failed to send message");
       return res.json();
     },
     onSuccess: () => {

@@ -9,7 +9,7 @@ export async function registerRoutes(
   app: Express
 ): Promise<Server> {
 
-  // Setup Auth
+  // Setup Auth first
   await setupAuth(app);
   registerAuthRoutes(app);
 
