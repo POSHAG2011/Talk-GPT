@@ -7,13 +7,10 @@ import {
 import { eq, desc } from "drizzle-orm";
 
 export interface IStorage {
-  getUser(id: number): Promise<User | undefined>;
-  getUserByReplitId(replitId: string): Promise<User | undefined>;
-  createUser(user: { username: string; replitId: string }): Promise<User>;
-  
-  getConversations(userId: number): Promise<Conversation[]>;
+  getUser(id: string): Promise<User | undefined>;
+  getConversations(userId: string): Promise<Conversation[]>;
   getConversation(id: number): Promise<Conversation | undefined>;
-  createConversation(userId: number, title: string): Promise<Conversation>;
+  createConversation(userId: string, title: string): Promise<Conversation>;
   deleteConversation(id: number): Promise<void>;
   
   getMessages(conversationId: number): Promise<Message[]>;
@@ -21,22 +18,12 @@ export interface IStorage {
 }
 
 export class DatabaseStorage implements IStorage {
-  async getUser(id: number): Promise<User | undefined> {
+  async getUser(id: string): Promise<User | undefined> {
     const [user] = await db.select().from(users).where(eq(users.id, id));
     return user;
   }
 
-  async getUserByReplitId(replitId: string): Promise<User | undefined> {
-    const [user] = await db.select().from(users).where(eq(users.replitId, replitId));
-    return user;
-  }
-
-  async createUser(insertUser: { username: string; replitId: string }): Promise<User> {
-    const [user] = await db.insert(users).values(insertUser).returning();
-    return user;
-  }
-
-  async getConversations(userId: number): Promise<Conversation[]> {
+  async getConversations(userId: string): Promise<Conversation[]> {
     return db.select().from(conversations)
       .where(eq(conversations.userId, userId))
       .orderBy(desc(conversations.createdAt));
@@ -47,20 +34,20 @@ export class DatabaseStorage implements IStorage {
     return conversation;
   }
 
-  async createConversation(userId: number, title: string): Promise<Conversation> {
+  async createConversation(userId: string, title: string): Promise<Conversation> {
     const [conversation] = await db.insert(conversations).values({ userId, title }).returning();
     return conversation;
   }
 
   async deleteConversation(id: number): Promise<void> {
-    await db.delete(conversations).where(eq(conversations.id, id));
     await db.delete(messages).where(eq(messages.conversationId, id));
+    await db.delete(conversations).where(eq(conversations.id, id));
   }
 
   async getMessages(conversationId: number): Promise<Message[]> {
     return db.select().from(messages)
       .where(eq(messages.conversationId, conversationId))
-      .orderBy(messages.id); // Oldest first
+      .orderBy(messages.id);
   }
 
   async createMessage(insertMessage: InsertMessage): Promise<Message> {

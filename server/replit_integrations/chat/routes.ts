@@ -1,6 +1,7 @@
 import type { Express, Request, Response } from "express";
 import OpenAI from "openai";
 import { chatStorage } from "./storage";
+import { authStorage } from "../auth/storage";
 
 const openai = new OpenAI({
   apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
@@ -11,9 +12,28 @@ export function registerChatRoutes(app: Express): void {
   // Use a static user ID for everyone since auth is removed
   const DEFAULT_USER_ID = "anonymous-user";
 
+  // Helper to ensure the anonymous user exists in the database
+  async function ensureAnonymousUser() {
+    try {
+      const user = await authStorage.getUser(DEFAULT_USER_ID);
+      if (!user) {
+        await authStorage.upsertUser({
+          id: DEFAULT_USER_ID,
+          email: "anonymous@example.com",
+          firstName: "Anonymous",
+          lastName: "User",
+          profileImageUrl: null,
+        });
+      }
+    } catch (error) {
+      console.error("Error ensuring anonymous user:", error);
+    }
+  }
+
   // Get conversations
   app.get("/api/conversations", async (req: Request, res: Response) => {
     try {
+      await ensureAnonymousUser();
       const conversations = await chatStorage.getConversations(DEFAULT_USER_ID);
       res.json(conversations);
     } catch (error) {
@@ -42,6 +62,7 @@ export function registerChatRoutes(app: Express): void {
   // Create new conversation
   app.post("/api/conversations", async (req: Request, res: Response) => {
     try {
+      await ensureAnonymousUser();
       const { title } = req.body;
       const conversation = await chatStorage.createConversation(DEFAULT_USER_ID, title || "New Chat");
       res.status(201).json(conversation);

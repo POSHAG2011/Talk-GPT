@@ -78,7 +78,6 @@ function ChatApp() {
       const reader = res.body?.getReader();
       if (!reader) throw new Error("No response stream");
 
-      let aiContent = "";
       while (true) {
         const { done, value } = await reader.read();
         if (done) break;
@@ -90,9 +89,6 @@ function ChatApp() {
           if (line.startsWith("data: ")) {
             try {
               const data = JSON.parse(line.slice(6));
-              if (data.content) {
-                aiContent += data.content;
-              }
               if (data.done) {
                 refetchMessages();
                 return;
@@ -186,9 +182,11 @@ function ChatApp() {
                 className={`flex w-full ${msg.role === "user" ? "justify-end" : "justify-start"}`}
               >
                 <div className={msg.role === "user" ? "chat-bubble-user" : "chat-bubble-assistant"}>
-                  <ReactMarkdown className="prose dark:prose-invert max-w-none">
-                    {msg.content}
-                  </ReactMarkdown>
+                  <div className="prose dark:prose-invert max-w-none">
+                    <ReactMarkdown>
+                      {msg.content}
+                    </ReactMarkdown>
+                  </div>
                 </div>
               </div>
             ))}
