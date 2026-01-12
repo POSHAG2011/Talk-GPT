@@ -6,6 +6,45 @@ import { useToast } from "@/hooks/use-toast";
 import { Toaster } from "@/components/ui/toaster";
 import ReactMarkdown from "react-markdown";
 
+function LandingPage() {
+  return (
+    <div className="flex flex-col h-screen items-center justify-center bg-[#f5f5f5] dark:bg-[#1a1a1a] p-4 text-center">
+      <h1 className="text-4xl font-bold mb-4">Welcome to TalkGPT</h1>
+      <p className="text-lg text-gray-600 dark:text-gray-400 mb-8 max-w-md">
+        Your personal AI assistant. Log in to start chatting and save your conversation history.
+      </p>
+      <a
+        href="/api/login"
+        className="bg-[#10a37f] hover:bg-[#0e8a67] text-white px-8 py-3 rounded-md font-bold text-lg transition-colors"
+      >
+        Log In to Get Started
+      </a>
+    </div>
+  );
+}
+
+async function fetchWithAuth(url: string, options: RequestInit = {}) {
+  const res = await fetch(url, {
+    ...options,
+    headers: {
+      ...options.headers,
+      'Content-Type': 'application/json',
+    },
+  });
+  
+  if (res.status === 401) {
+    window.location.href = "/api/login";
+    throw new Error("Unauthorized");
+  }
+  
+  if (!res.ok) {
+    const error = await res.json().catch(() => ({ message: res.statusText }));
+    throw new Error(error.error || error.message || "Request failed");
+  }
+  
+  return res.json();
+}
+
 function ChatApp() {
   const [input, setInput] = useState("");
   const [apiKey, setApiKey] = useState("");
@@ -15,31 +54,27 @@ function ChatApp() {
 
   const { data: conversations, refetch: refetchConversations } = useQuery({
     queryKey: [api.conversations.list.path],
+    queryFn: () => fetchWithAuth(api.conversations.list.path),
   });
 
   const { data: conversationData, refetch: refetchMessages } = useQuery({
-    queryKey: [api.conversations.get.path, { id: currentConversationId }],
+    queryKey: [api.conversations.get.path, currentConversationId],
     enabled: !!currentConversationId,
-    queryFn: async () => {
-      const res = await fetch(buildUrl(api.conversations.get.path, { id: currentConversationId! }));
-      if (!res.ok) throw new Error("Failed to fetch messages");
-      return res.json();
-    }
+    queryFn: () => fetchWithAuth(buildUrl(api.conversations.get.path, { id: currentConversationId! })),
   });
 
   const createConversation = useMutation({
-    mutationFn: async () => {
-      const res = await fetch(api.conversations.create.path, {
+    mutationFn: (title: string = "New Chat") => 
+      fetchWithAuth(api.conversations.create.path, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ title: "New Chat" }),
-      });
-      if (!res.ok) throw new Error("Failed to create conversation");
-      return res.json();
-    },
+        body: JSON.stringify({ title }),
+      }),
     onSuccess: (data) => {
       setCurrentConversationId(data.id);
       refetchConversations();
+    },
+    onError: (err: any) => {
+      toast({ title: "Conversation Error", description: err.message, variant: "destructive" });
     }
   });
 
@@ -47,7 +82,7 @@ function ChatApp() {
     mutationFn: async (content: string) => {
       let convId = currentConversationId;
       if (!convId) {
-        const newConv = await createConversation.mutateAsync();
+        const newConv = await createConversation.mutateAsync(content.slice(0, 30));
         convId = newConv.id;
       }
       
@@ -56,15 +91,54 @@ function ChatApp() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content }),
       });
-      if (!res.ok) throw new Error("Failed to send message");
-      return res.json();
+
+      if (!res.ok) {
+        if (res.status === 401) {
+          window.location.href = "/api/login";
+          throw new Error("Unauthorized");
+        }
+        const error = await res.json().catch(() => ({ message: res.statusText }));
+        throw new Error(error.error || error.message || "Failed to send message");
+      }
+
+      // Handle SSE stream
+      const reader = res.body?.getReader();
+      if (!reader) throw new Error("No response stream");
+
+      let aiContent = "";
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        
+        const chunk = new TextDecoder().decode(value);
+        const lines = chunk.split("\n");
+        
+        for (const line of lines) {
+          if (line.startsWith("data: ")) {
+            try {
+              const data = JSON.parse(line.slice(6));
+              if (data.content) {
+                aiContent += data.content;
+                // Force a refetch or local update to show partial content? 
+                // For MVP simplicity, we just refetch at the end, but usually we'd use state.
+              }
+              if (data.done) {
+                refetchMessages();
+                return;
+              }
+            } catch (e) {
+              // Ignore partial JSON
+            }
+          }
+        }
+      }
     },
     onSuccess: () => {
       setInput("");
       refetchMessages();
     },
     onError: (err: any) => {
-      toast({ title: "Error", description: err.message, variant: "destructive" });
+      toast({ title: "Message Error", description: err.message, variant: "destructive" });
     }
   });
 
@@ -75,7 +149,7 @@ function ChatApp() {
   }, [conversationData?.messages]);
 
   const handleSend = () => {
-    if (!input.trim()) return;
+    if (!input.trim() || sendMessage.isPending) return;
     sendMessage.mutate(input);
   };
 
@@ -84,16 +158,19 @@ function ChatApp() {
       {/* Header */}
       <header className="flex justify-between items-center bg-[#343541] text-white px-5 py-3 shadow-md z-10">
         <h2 className="text-xl font-bold">TalkGPT</h2>
-        <div className="flex items-center gap-2">
-          <label htmlFor="api-key" className="text-sm">API Key:</label>
-          <input
-            id="api-key"
-            type="password"
-            value={apiKey}
-            onChange={(e) => setApiKey(e.target.value)}
-            className="px-3 py-1 text-black rounded text-sm w-64 border-none focus:ring-2 focus:ring-[#10a37f]"
-            placeholder="Enter API Key (Optional)"
-          />
+        <div className="flex items-center gap-4">
+          <div className="flex items-center gap-2">
+            <label htmlFor="api-key" className="text-sm">API Key:</label>
+            <input
+              id="api-key"
+              type="password"
+              value={apiKey}
+              onChange={(e) => setApiKey(e.target.value)}
+              className="px-3 py-1 text-black rounded text-sm w-48 border-none focus:ring-2 focus:ring-[#10a37f]"
+              placeholder="Enter API Key (Optional)"
+            />
+          </div>
+          <a href="/api/logout" className="text-sm hover:underline">Logout</a>
         </div>
       </header>
 
@@ -104,7 +181,6 @@ function ChatApp() {
             <button
               onClick={() => {
                 setCurrentConversationId(null);
-                refetchMessages();
               }}
               className="w-full py-2 px-4 border border-gray-300 dark:border-gray-600 rounded-md text-sm hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors mb-4"
             >
@@ -188,10 +264,27 @@ function ChatApp() {
   );
 }
 
+function AuthWrapper() {
+  const { data: user, isLoading, error } = useQuery({
+    queryKey: ["/api/auth/user"],
+    queryFn: () => fetch("/api/auth/user").then(res => {
+      if (res.status === 401) return null;
+      if (!res.ok) throw new Error("Auth check failed");
+      return res.json();
+    }),
+    retry: false,
+  });
+
+  if (isLoading) return <div className="h-screen flex items-center justify-center">Loading...</div>;
+  if (!user) return <LandingPage />;
+
+  return <ChatApp />;
+}
+
 export default function App() {
   return (
     <QueryClientProvider client={queryClient}>
-      <ChatApp />
+      <AuthWrapper />
       <Toaster />
     </QueryClientProvider>
   );
