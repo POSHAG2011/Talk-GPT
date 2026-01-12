@@ -1,7 +1,6 @@
 import type { Express, Request, Response } from "express";
 import OpenAI from "openai";
 import { chatStorage } from "./storage";
-import { isAuthenticated } from "../auth";
 
 const openai = new OpenAI({
   apiKey: process.env.AI_INTEGRATIONS_OPENAI_API_KEY,
@@ -9,11 +8,13 @@ const openai = new OpenAI({
 });
 
 export function registerChatRoutes(app: Express): void {
-  // Get conversations for current user
-  app.get("/api/conversations", isAuthenticated, async (req: Request, res: Response) => {
+  // Use a static user ID for everyone since auth is removed
+  const DEFAULT_USER_ID = "anonymous-user";
+
+  // Get conversations
+  app.get("/api/conversations", async (req: Request, res: Response) => {
     try {
-      const userId = (req.user as any).claims.sub;
-      const conversations = await chatStorage.getConversations(userId);
+      const conversations = await chatStorage.getConversations(DEFAULT_USER_ID);
       res.json(conversations);
     } catch (error) {
       console.error("Error fetching conversations:", error);
@@ -22,21 +23,14 @@ export function registerChatRoutes(app: Express): void {
   });
 
   // Get single conversation with messages
-  app.get("/api/conversations/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.get("/api/conversations/:id", async (req: Request, res: Response) => {
     try {
       const id = parseInt(req.params.id);
-      const userId = (req.user as any).claims.sub;
-      
       const conversation = await chatStorage.getConversation(id);
       if (!conversation) {
         return res.status(404).json({ error: "Conversation not found" });
       }
       
-      // Verify ownership
-      if (conversation.userId !== userId) {
-        return res.status(403).json({ error: "Unauthorized" });
-      }
-
       const messages = await chatStorage.getMessagesByConversation(id);
       res.json({ ...conversation, messages });
     } catch (error) {
@@ -46,11 +40,10 @@ export function registerChatRoutes(app: Express): void {
   });
 
   // Create new conversation
-  app.post("/api/conversations", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/conversations", async (req: Request, res: Response) => {
     try {
       const { title } = req.body;
-      const userId = (req.user as any).claims.sub;
-      const conversation = await chatStorage.createConversation(userId, title || "New Chat");
+      const conversation = await chatStorage.createConversation(DEFAULT_USER_ID, title || "New Chat");
       res.status(201).json(conversation);
     } catch (error) {
       console.error("Error creating conversation:", error);
@@ -59,18 +52,12 @@ export function registerChatRoutes(app: Express): void {
   });
 
   // Delete conversation
-  app.delete("/api/conversations/:id", isAuthenticated, async (req: Request, res: Response) => {
+  app.delete("/api/conversations/:id", async (req: Request, res: Response) => {
     try {
       const id = parseInt(req.params.id);
-      const userId = (req.user as any).claims.sub;
-      
       const conversation = await chatStorage.getConversation(id);
       if (!conversation) {
         return res.status(404).json({ error: "Conversation not found" });
-      }
-
-      if (conversation.userId !== userId) {
-        return res.status(403).json({ error: "Unauthorized" });
       }
 
       await chatStorage.deleteConversation(id);
@@ -82,19 +69,14 @@ export function registerChatRoutes(app: Express): void {
   });
 
   // Send message and get AI response (streaming)
-  app.post("/api/conversations/:id/messages", isAuthenticated, async (req: Request, res: Response) => {
+  app.post("/api/conversations/:id/messages", async (req: Request, res: Response) => {
     try {
       const conversationId = parseInt(req.params.id);
-      const userId = (req.user as any).claims.sub;
       const { content } = req.body;
 
       const conversation = await chatStorage.getConversation(conversationId);
       if (!conversation) {
         return res.status(404).json({ error: "Conversation not found" });
-      }
-
-      if (conversation.userId !== userId) {
-        return res.status(403).json({ error: "Unauthorized" });
       }
 
       // Save user message
@@ -132,11 +114,6 @@ export function registerChatRoutes(app: Express): void {
 
       // Save assistant message
       await chatStorage.createMessage(conversationId, "assistant", fullResponse);
-      
-      // Update title if it's the first message
-      if (conversation.title === "New Chat" && messages.length <= 1) {
-         // Could update title here but keeping it simple for now
-      }
 
       res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
       res.end();
