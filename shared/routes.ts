@@ -40,6 +40,16 @@ export const api = {
         404: errorSchemas.notFound,
       },
     },
+    update: {
+      method: 'PATCH' as const,
+      path: '/api/conversations/:id',
+      input: z.object({ title: z.string() }),
+      responses: {
+        200: z.custom<typeof conversations.$inferSelect>(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
     delete: {
       method: 'DELETE' as const,
       path: '/api/conversations/:id',
@@ -55,8 +65,26 @@ export const api = {
       path: '/api/conversations/:id/messages',
       input: z.object({ content: z.string() }),
       responses: {
-        201: z.custom<typeof messages.$inferSelect>(), // Returns the AI response message
+        201: z.custom<typeof messages.$inferSelect>(),
         400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    update: {
+      method: 'PATCH' as const,
+      path: '/api/messages/:id',
+      input: z.object({ content: z.string() }),
+      responses: {
+        200: z.custom<typeof messages.$inferSelect>(),
+        400: errorSchemas.validation,
+        404: errorSchemas.notFound,
+      },
+    },
+    delete: {
+      method: 'DELETE' as const,
+      path: '/api/messages/:id',
+      responses: {
+        204: z.void(),
         404: errorSchemas.notFound,
       },
     }

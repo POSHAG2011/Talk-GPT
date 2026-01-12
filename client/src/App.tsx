@@ -5,6 +5,13 @@ import { api, buildUrl } from "@shared/routes";
 import { useToast } from "@/hooks/use-toast";
 import { Toaster } from "@/components/ui/toaster";
 import ReactMarkdown from "react-markdown";
+import { Edit2, Trash2, Check, X, MoreVertical } from "lucide-react";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 
 async function fetchWithApi(url: string, options: RequestInit = {}) {
   const res = await fetch(url, {
@@ -27,6 +34,10 @@ function ChatApp() {
   const [input, setInput] = useState("");
   const [apiKey, setApiKey] = useState("");
   const [currentConversationId, setCurrentConversationId] = useState<number | null>(null);
+  const [editingMessageId, setEditingMessageId] = useState<number | null>(null);
+  const [editingMessageContent, setEditingMessageContent] = useState("");
+  const [renamingConversationId, setRenamingConversationId] = useState<number | null>(null);
+  const [renamingConversationTitle, setRenamingConversationTitle] = useState("");
   const scrollRef = useRef<HTMLDivElement>(null);
   const { toast } = useToast();
 
@@ -53,6 +64,37 @@ function ChatApp() {
     },
     onError: (err: any) => {
       toast({ title: "Conversation Error", description: err.message, variant: "destructive" });
+    }
+  });
+
+  const updateConversation = useMutation({
+    mutationFn: ({ id, title }: { id: number; title: string }) =>
+      fetchWithApi(buildUrl(api.conversations.update.path, { id }), {
+        method: "PATCH",
+        body: JSON.stringify({ title }),
+      }),
+    onSuccess: () => {
+      setRenamingConversationId(null);
+      refetchConversations();
+    },
+    onError: (err: any) => {
+      toast({ title: "Rename Error", description: err.message, variant: "destructive" });
+    }
+  });
+
+  const deleteConversation = useMutation({
+    mutationFn: (id: number) =>
+      fetchWithApi(buildUrl(api.conversations.delete.path, { id }), {
+        method: "DELETE",
+      }),
+    onSuccess: (_, id) => {
+      if (currentConversationId === id) {
+        setCurrentConversationId(null);
+      }
+      refetchConversations();
+    },
+    onError: (err: any) => {
+      toast({ title: "Delete Error", description: err.message, variant: "destructive" });
     }
   });
 
@@ -107,6 +149,34 @@ function ChatApp() {
     }
   });
 
+  const updateMessage = useMutation({
+    mutationFn: ({ id, content }: { id: number; content: string }) =>
+      fetchWithApi(buildUrl(api.messages.update.path, { id }), {
+        method: "PATCH",
+        body: JSON.stringify({ content }),
+      }),
+    onSuccess: () => {
+      setEditingMessageId(null);
+      refetchMessages();
+    },
+    onError: (err: any) => {
+      toast({ title: "Edit Error", description: err.message, variant: "destructive" });
+    }
+  });
+
+  const deleteMessage = useMutation({
+    mutationFn: (id: number) =>
+      fetchWithApi(buildUrl(api.messages.delete.path, { id }), {
+        method: "DELETE",
+      }),
+    onSuccess: () => {
+      refetchMessages();
+    },
+    onError: (err: any) => {
+      toast({ title: "Delete Error", description: err.message, variant: "destructive" });
+    }
+  });
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
@@ -116,6 +186,28 @@ function ChatApp() {
   const handleSend = () => {
     if (!input.trim() || sendMessage.isPending) return;
     sendMessage.mutate(input);
+  };
+
+  const startRenaming = (c: any) => {
+    setRenamingConversationId(c.id);
+    setRenamingConversationTitle(c.title);
+  };
+
+  const handleRename = () => {
+    if (renamingConversationId && renamingConversationTitle.trim()) {
+      updateConversation.mutate({ id: renamingConversationId, title: renamingConversationTitle });
+    }
+  };
+
+  const startEditingMessage = (msg: any) => {
+    setEditingMessageId(msg.id);
+    setEditingMessageContent(msg.content);
+  };
+
+  const handleEditMessage = () => {
+    if (editingMessageId && editingMessageContent.trim()) {
+      updateMessage.mutate({ id: editingMessageId, content: editingMessageContent });
+    }
   };
 
   return (
@@ -150,17 +242,51 @@ function ChatApp() {
             </button>
             <div className="space-y-1">
               {conversations?.map((c: any) => (
-                <button
-                  key={c.id}
-                  onClick={() => setCurrentConversationId(c.id)}
-                  className={`w-full text-left py-2 px-3 rounded-md text-sm truncate transition-colors ${
-                    currentConversationId === c.id
-                      ? "bg-gray-200 dark:bg-gray-700"
-                      : "hover:bg-gray-100 dark:hover:bg-gray-800"
-                  }`}
-                >
-                  {c.title}
-                </button>
+                <div key={c.id} className="group relative">
+                  {renamingConversationId === c.id ? (
+                    <div className="flex items-center gap-1 p-1">
+                      <input
+                        autoFocus
+                        value={renamingConversationTitle}
+                        onChange={(e) => setRenamingConversationTitle(e.target.value)}
+                        onKeyDown={(e) => e.key === 'Enter' && handleRename()}
+                        className="w-full text-xs p-1 rounded bg-gray-100 dark:bg-gray-800 border-none"
+                      />
+                      <button onClick={handleRename} className="text-green-500"><Check size={14}/></button>
+                      <button onClick={() => setRenamingConversationId(null)} className="text-red-500"><X size={14}/></button>
+                    </div>
+                  ) : (
+                    <button
+                      onClick={() => setCurrentConversationId(c.id)}
+                      className={`w-full text-left py-2 px-3 pr-10 rounded-md text-sm truncate transition-colors ${
+                        currentConversationId === c.id
+                          ? "bg-gray-200 dark:bg-gray-700"
+                          : "hover:bg-gray-100 dark:hover:bg-gray-800"
+                      }`}
+                    >
+                      {c.title}
+                    </button>
+                  )}
+                  {renamingConversationId !== c.id && (
+                    <div className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity">
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <button className="p-1 hover:bg-gray-300 dark:hover:bg-gray-600 rounded">
+                            <MoreVertical size={14} />
+                          </button>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent align="end">
+                          <DropdownMenuItem onClick={() => startRenaming(c)}>
+                            <Edit2 className="mr-2 h-4 w-4" /> Rename
+                          </DropdownMenuItem>
+                          <DropdownMenuItem onClick={() => deleteConversation.mutate(c.id)} className="text-red-500">
+                            <Trash2 className="mr-2 h-4 w-4" /> Delete
+                          </DropdownMenuItem>
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </div>
+                  )}
+                </div>
               ))}
             </div>
           </div>
@@ -179,14 +305,51 @@ function ChatApp() {
             {conversationData?.messages?.map((msg: any) => (
               <div
                 key={msg.id}
-                className={`flex w-full ${msg.role === "user" ? "justify-end" : "justify-start"}`}
+                className={`flex w-full group ${msg.role === "user" ? "justify-end" : "justify-start"}`}
               >
-                <div className={msg.role === "user" ? "chat-bubble-user" : "chat-bubble-assistant"}>
-                  <div className="prose dark:prose-invert max-w-none">
-                    <ReactMarkdown>
-                      {msg.content}
-                    </ReactMarkdown>
+                <div className="relative max-w-[75%]">
+                  <div className={msg.role === "user" ? "chat-bubble-user" : "chat-bubble-assistant"}>
+                    {editingMessageId === msg.id ? (
+                      <div className="space-y-2 min-w-[200px]">
+                        <textarea
+                          autoFocus
+                          value={editingMessageContent}
+                          onChange={(e) => setEditingMessageContent(e.target.value)}
+                          className="w-full p-2 text-sm rounded border border-gray-300 dark:border-gray-600 bg-white dark:bg-gray-800 focus:ring-1 focus:ring-primary outline-none"
+                          rows={3}
+                        />
+                        <div className="flex justify-end gap-2">
+                          <button onClick={() => setEditingMessageId(null)} className="text-xs px-2 py-1 bg-gray-200 dark:bg-gray-700 rounded hover-elevate">Cancel</button>
+                          <button onClick={handleEditMessage} className="text-xs px-2 py-1 bg-primary text-white rounded hover-elevate">Save & Submit</button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed">
+                        <ReactMarkdown>
+                          {msg.content}
+                        </ReactMarkdown>
+                      </div>
+                    )}
                   </div>
+                  
+                  {msg.role === "user" && editingMessageId !== msg.id && (
+                    <div className="absolute -left-10 top-0 opacity-0 group-hover:opacity-100 transition-opacity flex flex-col gap-1">
+                      <button 
+                        onClick={() => startEditingMessage(msg)}
+                        className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md text-gray-500"
+                        title="Edit"
+                      >
+                        <Edit2 size={14} />
+                      </button>
+                      <button 
+                        onClick={() => deleteMessage.mutate(msg.id)}
+                        className="p-1.5 hover:bg-gray-200 dark:hover:bg-gray-700 rounded-md text-red-400"
+                        title="Delete"
+                      >
+                        <Trash2 size={14} />
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             ))}
