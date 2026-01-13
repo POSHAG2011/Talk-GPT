@@ -201,7 +201,7 @@ export function useDeleteMessage() {
         throw new Error("Failed to delete message");
       }
     },
-    onSuccess: () => {
+    onSuccess: (_, id) => {
       queryClient.invalidateQueries({ queryKey: [api.conversations.get.path] });
       toast({
         description: "Message deleted",

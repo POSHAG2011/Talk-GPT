@@ -116,7 +116,11 @@ export function ChatArea({ conversationId }: ChatAreaProps) {
 
   const handleDelete = async (id: number) => {
     if (confirm("Are you sure you want to delete this message?")) {
-      await deleteMessage(id);
+      try {
+        await deleteMessage(id);
+      } catch (error) {
+        console.error("Failed to delete message:", error);
+      }
     }
   };
 

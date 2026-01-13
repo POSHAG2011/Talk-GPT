@@ -199,6 +199,7 @@ export function registerChatRoutes(app: Express): void {
   app.delete("/api/messages/:id", async (req: Request, res: Response) => {
     try {
       const id = parseInt(req.params.id);
+      console.log(`Deleting message ${id}`);
       await chatStorage.deleteMessage(id);
       res.status(204).send();
     } catch (error) {
