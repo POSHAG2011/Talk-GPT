@@ -152,3 +152,67 @@ export function useSendMessage() {
     },
   });
 }
+
+// PATCH /api/messages/:id
+export function useUpdateMessage() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: async ({ id, content }: { id: number; content: string }) => {
+      const url = buildUrl(api.messages.update.path, { id });
+      const res = await fetch(url, {
+        method: api.messages.update.method,
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ content }),
+        credentials: "include",
+      });
+
+      if (!res.ok) throw new Error("Failed to update message");
+      return res;
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.conversations.get.path] });
+    },
+    onError: (error) => {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: error.message,
+      });
+    },
+  });
+}
+
+// DELETE /api/messages/:id
+export function useDeleteMessage() {
+  const queryClient = useQueryClient();
+  const { toast } = useToast();
+
+  return useMutation({
+    mutationFn: async (id: number) => {
+      const url = buildUrl(api.messages.delete.path, { id });
+      const res = await fetch(url, {
+        method: api.messages.delete.method,
+        credentials: "include",
+      });
+
+      if (!res.ok && res.status !== 404) {
+        throw new Error("Failed to delete message");
+      }
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: [api.conversations.get.path] });
+      toast({
+        description: "Message deleted",
+      });
+    },
+    onError: (error) => {
+      toast({
+        variant: "destructive",
+        title: "Error",
+        description: error.message,
+      });
+    },
+  });
+}

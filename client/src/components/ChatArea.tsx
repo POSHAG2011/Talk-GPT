@@ -1,7 +1,7 @@
 import { useState, useRef, useEffect } from "react";
-import { SendHorizontal, User, Bot, Sparkles, AlertCircle } from "lucide-react";
+import { SendHorizontal, User, Bot, Sparkles, AlertCircle, Edit2, Trash2, X, Check } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { useConversation, useSendMessage } from "@/hooks/use-conversations";
+import { useConversation, useSendMessage, useUpdateMessage, useDeleteMessage } from "@/hooks/use-conversations";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
@@ -15,11 +15,16 @@ interface ChatAreaProps {
 export function ChatArea({ conversationId }: ChatAreaProps) {
   const { data: conversation, isLoading, error } = useConversation(conversationId);
   const { mutateAsync: sendMessage, isPending: isSending } = useSendMessage();
+  const { mutateAsync: updateMessage, isPending: isUpdating } = useUpdateMessage();
+  const { mutateAsync: deleteMessage } = useDeleteMessage();
   const { user } = useAuth();
   
   const [input, setInput] = useState("");
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [editContent, setEditContent] = useState("");
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const editRef = useRef<HTMLTextAreaElement>(null);
 
   const scrollToBottom = () => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -56,11 +61,63 @@ export function ChatArea({ conversationId }: ChatAreaProps) {
     }
   };
 
+  const handleEditKeyDown = (e: React.KeyboardEvent) => {
+    if (e.key === "Enter" && !e.shiftKey) {
+      e.preventDefault();
+      handleSaveEdit();
+    } else if (e.key === "Escape") {
+      setEditingId(null);
+    }
+  };
+
   // Auto-resize textarea
   const handleInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
     setInput(e.target.value);
     e.target.style.height = 'auto';
     e.target.style.height = `${e.target.scrollHeight}px`;
+  };
+
+  const handleEditInput = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+    setEditContent(e.target.value);
+    e.target.style.height = 'auto';
+    e.target.style.height = `${e.target.scrollHeight}px`;
+  };
+
+  const handleStartEdit = (id: number, content: string) => {
+    setEditingId(id);
+    setEditContent(content);
+    // Focus after render
+    setTimeout(() => {
+      if (editRef.current) {
+        editRef.current.focus();
+        editRef.current.style.height = 'auto';
+        editRef.current.style.height = `${editRef.current.scrollHeight}px`;
+      }
+    }, 0);
+  };
+
+  const handleSaveEdit = async () => {
+    if (!editingId || !editContent.trim()) return;
+    try {
+      const response = await updateMessage({ id: editingId, content: editContent.trim() });
+      setEditingId(null);
+      
+      // Handle potential stream for user message edit
+      const contentType = response.headers.get("Content-Type");
+      if (contentType?.includes("text/event-stream")) {
+        // The server deletes following messages and streams a new assistant response
+        // handleStream logic is already used in useSendMessage if it were to return a stream,
+        // but here we just need to let the mutation invalidate the query
+      }
+    } catch (error) {
+      // Error handled by mutation
+    }
+  };
+
+  const handleDelete = async (id: number) => {
+    if (confirm("Are you sure you want to delete this message?")) {
+      await deleteMessage(id);
+    }
   };
 
   if (isLoading) {
@@ -110,7 +167,7 @@ export function ChatArea({ conversationId }: ChatAreaProps) {
             <div
               key={msg.id}
               className={cn(
-                "flex gap-4 md:gap-6 max-w-4xl mx-auto w-full",
+                "group relative flex gap-4 md:gap-6 max-w-4xl mx-auto w-full",
                 msg.role === "assistant" ? "bg-secondary/20 -mx-4 md:-mx-6 px-4 md:px-6 py-6 rounded-none md:rounded-xl" : "px-2 py-2"
               )}
             >
@@ -129,12 +186,67 @@ export function ChatArea({ conversationId }: ChatAreaProps) {
               </Avatar>
               
               <div className="flex-1 min-w-0 space-y-2 overflow-hidden">
-                <div className="font-medium text-sm text-foreground/80 mb-1">
-                  {msg.role === "assistant" ? "Assistant" : user?.username || "You"}
+                <div className="flex items-center justify-between mb-1">
+                  <div className="font-medium text-sm text-foreground/80">
+                    {msg.role === "assistant" ? "Assistant" : (user?.firstName || "You")}
+                  </div>
+                  <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+                    {msg.role === "user" && (
+                      <Button
+                        variant="ghost"
+                        size="icon"
+                        className="h-7 w-7"
+                        onClick={() => handleStartEdit(msg.id, msg.content)}
+                      >
+                        <Edit2 className="w-3.5 h-3.5" />
+                      </Button>
+                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7 text-destructive hover:text-destructive hover:bg-destructive/10"
+                      onClick={() => handleDelete(msg.id)}
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </Button>
+                  </div>
                 </div>
-                <div className="prose prose-sm md:prose-base dark:prose-invert max-w-none break-words leading-relaxed text-foreground/90">
-                  <ReactMarkdown>{msg.content}</ReactMarkdown>
-                </div>
+                
+                {editingId === msg.id ? (
+                  <div className="space-y-2">
+                    <Textarea
+                      ref={editRef}
+                      value={editContent}
+                      onChange={handleEditInput}
+                      onKeyDown={handleEditKeyDown}
+                      className="min-h-[44px] w-full resize-none bg-background border-input focus-visible:ring-1 focus-visible:ring-primary text-base md:text-sm p-3 rounded-lg"
+                    />
+                    <div className="flex items-center gap-2">
+                      <Button 
+                        size="sm" 
+                        onClick={handleSaveEdit}
+                        disabled={isUpdating || !editContent.trim()}
+                        className="h-8 gap-1"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        Save
+                      </Button>
+                      <Button 
+                        size="sm" 
+                        variant="ghost" 
+                        onClick={() => setEditingId(null)}
+                        className="h-8 gap-1"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                        Cancel
+                      </Button>
+                    </div>
+                  </div>
+                ) : (
+                  <div className="prose prose-sm md:prose-base dark:prose-invert max-w-none break-words leading-relaxed text-foreground/90">
+                    <ReactMarkdown>{msg.content}</ReactMarkdown>
+                  </div>
+                )}
               </div>
             </div>
           ))
