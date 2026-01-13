@@ -191,16 +191,14 @@ export function ChatArea({ conversationId }: ChatAreaProps) {
                     {msg.role === "assistant" ? "Assistant" : (user?.firstName || "You")}
                   </div>
                   <div className="opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-                    {msg.role === "user" && (
-                      <Button
-                        variant="ghost"
-                        size="icon"
-                        className="h-7 w-7"
-                        onClick={() => handleStartEdit(msg.id, msg.content)}
-                      >
-                        <Edit2 className="w-3.5 h-3.5" />
-                      </Button>
-                    )}
+                    <Button
+                      variant="ghost"
+                      size="icon"
+                      className="h-7 w-7"
+                      onClick={() => handleStartEdit(msg.id, msg.content)}
+                    >
+                      <Edit2 className="w-3.5 h-3.5" />
+                    </Button>
                     <Button
                       variant="ghost"
                       size="icon"

@@ -3,18 +3,18 @@ import { api, buildUrl } from "@shared/routes";
 import { useToast } from "@/hooks/use-toast";
 
 // Types derived from the route definitions for better TS support
-type Conversation = typeof api.conversations.list.responses[200][number];
-type ConversationDetail = typeof api.conversations.get.responses[200];
-type Message = typeof api.messages.create.responses[201];
+type Conversation = { id: number; createdAt: Date; userId: string; title: string };
+type ConversationDetail = Conversation & { messages: any[] };
+type Message = { id: number; conversationId: number; role: string; content: string; createdAt: Date };
 
 // GET /api/conversations
 export function useConversations() {
-  return useQuery({
+  return useQuery<Conversation[]>({
     queryKey: [api.conversations.list.path],
     queryFn: async () => {
       const res = await fetch(api.conversations.list.path, { credentials: "include" });
       if (!res.ok) throw new Error("Failed to fetch conversations");
-      return api.conversations.list.responses[200].parse(await res.json());
+      return await res.json();
     },
   });
 }
