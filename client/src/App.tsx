@@ -22,6 +22,8 @@ async function fetchWithApi(url: string, options: RequestInit = {}) {
     },
   });
   
+  if (res.status === 204) return null;
+  
   if (!res.ok) {
     const error = await res.json().catch(() => ({ message: res.statusText }));
     throw new Error(error.error || error.message || "Request failed");
@@ -98,6 +100,31 @@ function ChatApp() {
     }
   });
 
+  const handleStream = async (res: Response) => {
+    const reader = res.body?.getReader();
+    if (!reader) throw new Error("No response stream");
+
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      
+      const chunk = new TextDecoder().decode(value);
+      const lines = chunk.split("\n");
+      
+      for (const line of lines) {
+        if (line.startsWith("data: ")) {
+          try {
+            const data = JSON.parse(line.slice(6));
+            if (data.done) {
+              refetchMessages();
+              return;
+            }
+          } catch (e) {}
+        }
+      }
+    }
+  };
+
   const sendMessage = useMutation({
     mutationFn: async (content: string) => {
       let convId = currentConversationId;
@@ -117,28 +144,7 @@ function ChatApp() {
         throw new Error(error.error || error.message || "Failed to send message");
       }
 
-      const reader = res.body?.getReader();
-      if (!reader) throw new Error("No response stream");
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        
-        const chunk = new TextDecoder().decode(value);
-        const lines = chunk.split("\n");
-        
-        for (const line of lines) {
-          if (line.startsWith("data: ")) {
-            try {
-              const data = JSON.parse(line.slice(6));
-              if (data.done) {
-                refetchMessages();
-                return;
-              }
-            } catch (e) {}
-          }
-        }
-      }
+      await handleStream(res);
     },
     onSuccess: () => {
       setInput("");
@@ -150,11 +156,23 @@ function ChatApp() {
   });
 
   const updateMessage = useMutation({
-    mutationFn: ({ id, content }: { id: number; content: string }) =>
-      fetchWithApi(buildUrl(api.messages.update.path, { id }), {
+    mutationFn: async ({ id, content }: { id: number; content: string }) => {
+      const res = await fetch(buildUrl(api.messages.update.path, { id }), {
         method: "PATCH",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ content }),
-      }),
+      });
+
+      if (!res.ok) {
+        const error = await res.json().catch(() => ({ message: res.statusText }));
+        throw new Error(error.error || error.message || "Failed to edit message");
+      }
+
+      // If it returned a stream (user message edit), handle it
+      if (res.headers.get("Content-Type")?.includes("text/event-stream")) {
+        await handleStream(res);
+      }
+    },
     onSuccess: () => {
       setEditingMessageId(null);
       refetchMessages();
@@ -212,7 +230,6 @@ function ChatApp() {
 
   return (
     <div className="flex flex-col h-screen bg-[#f5f5f5] dark:bg-[#1a1a1a]">
-      {/* Header */}
       <header className="flex justify-between items-center bg-[#343541] text-white px-5 py-3 shadow-md z-10">
         <h2 className="text-xl font-bold">TalkGPT</h2>
         <div className="flex items-center gap-2">
@@ -228,14 +245,11 @@ function ChatApp() {
         </div>
       </header>
 
-      {/* Sidebar - Quick Access */}
       <div className="flex flex-1 overflow-hidden">
         <aside className="w-64 bg-white dark:bg-[#202123] border-r border-gray-200 dark:border-gray-700 overflow-y-auto hidden md:block">
           <div className="p-4">
             <button
-              onClick={() => {
-                setCurrentConversationId(null);
-              }}
+              onClick={() => setCurrentConversationId(null)}
               className="w-full py-2 px-4 border border-gray-300 dark:border-gray-600 rounded-md text-sm hover:bg-gray-100 dark:hover:bg-gray-800 transition-colors mb-4"
             >
               + New Chat
@@ -292,7 +306,6 @@ function ChatApp() {
           </div>
         </aside>
 
-        {/* Chat Area */}
         <main className="flex-1 flex flex-col min-w-0">
           <div ref={scrollRef} className="flex-1 overflow-y-auto p-5 space-y-6 flex flex-col">
             {!currentConversationId && !sendMessage.isPending && (
@@ -354,14 +367,13 @@ function ChatApp() {
               </div>
             ))}
             
-            {sendMessage.isPending && (
+            {(sendMessage.isPending || updateMessage.isPending) && (
               <div className="flex justify-start">
                 <div className="chat-bubble-assistant animate-pulse">...</div>
               </div>
             )}
           </div>
 
-          {/* Input Area */}
           <div className="bg-white dark:bg-[#202123] border-t border-gray-200 dark:border-gray-700 p-4">
             <div className="max-w-4xl mx-auto flex gap-3">
               <textarea
@@ -378,7 +390,7 @@ function ChatApp() {
               />
               <button
                 onClick={handleSend}
-                disabled={sendMessage.isPending || !input.trim()}
+                disabled={sendMessage.isPending || updateMessage.isPending || !input.trim()}
                 className="bg-[#10a37f] hover:bg-[#0e8a67] disabled:opacity-50 text-white px-6 py-2 rounded-md font-medium transition-colors self-end"
               >
                 Send
