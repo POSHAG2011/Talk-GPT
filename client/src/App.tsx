@@ -307,7 +307,7 @@ function ChatApp() {
                 key={msg.id}
                 className={`flex w-full group ${msg.role === "user" ? "justify-end" : "justify-start"}`}
               >
-                <div className="relative max-w-[75%]">
+                <div className="relative max-w-[75%] min-w-[50px]">
                   <div className={msg.role === "user" ? "chat-bubble-user" : "chat-bubble-assistant"}>
                     {editingMessageId === msg.id ? (
                       <div className="space-y-2 min-w-[200px]">
@@ -324,7 +324,7 @@ function ChatApp() {
                         </div>
                       </div>
                     ) : (
-                      <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed">
+                      <div className="prose dark:prose-invert max-w-none text-sm leading-relaxed break-words whitespace-pre-wrap overflow-hidden">
                         <ReactMarkdown>
                           {msg.content}
                         </ReactMarkdown>

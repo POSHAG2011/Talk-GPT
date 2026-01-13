@@ -36,7 +36,9 @@
 
 .chat-bubble-user {
   position: relative;
-  @apply bg-[#daf8ff] dark:bg-[#1e3a45] rounded-lg p-3 max-w-[70%] self-end;
+  @apply bg-[#daf8ff] dark:bg-[#1e3a45] rounded-lg p-3 max-w-full self-end;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .chat-bubble-user::after {
@@ -54,7 +56,9 @@
 
 .chat-bubble-assistant {
   position: relative;
-  @apply bg-[#f0f0f0] dark:bg-[#2d2d2d] border border-[#e0e0e0] dark:border-[#3d3d3d] rounded-lg p-3 max-w-[70%] self-start;
+  @apply bg-[#f0f0f0] dark:bg-[#2d2d2d] border border-[#e0e0e0] dark:border-[#3d3d3d] rounded-lg p-3 max-w-full self-start;
+  overflow-wrap: break-word;
+  word-break: break-word;
 }
 
 .chat-bubble-assistant::before {
